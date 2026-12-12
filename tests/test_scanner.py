@@ -1,6 +1,8 @@
 import hashlib
 import os
 import unittest
+
+POSIX_ONLY = unittest.skipIf(os.name == "nt", "POSIX-only behaviour")
 from unittest import mock
 
 from driftguard import scanner
@@ -40,6 +42,12 @@ class ExcludeTests(unittest.TestCase):
         self.assertTrue(is_excluded("/var/log/syslog", ["/var/log"]))
         self.assertTrue(is_excluded("/var/log/syslog", ["/var/log/"]))
 
+    @unittest.skipUnless(os.name == "nt", "Windows paths")
+    def test_windows_case_and_separators(self):
+        self.assertTrue(is_excluded(r"C:\Windows\System32\LogFiles\x.txt", [r"c:\windows\system32\logfiles"]))
+        self.assertTrue(is_excluded(r"C:\Windows\System32\LogFiles\x.txt", ["C:/Windows/System32/LogFiles/"]))
+        self.assertTrue(is_excluded(r"C:\Temp\TRACE.ETL", ["*.etl"]))
+
     def test_prefix_needs_separator(self):
         self.assertFalse(is_excluded("/var/logs", ["/var/log"]))
 
@@ -48,6 +56,20 @@ class ExcludeTests(unittest.TestCase):
 
 
 class DescribeTests(TempTree):
+    def test_regular_file_portable(self):
+        e = describe(self.p("a.conf"))
+        self.assertEqual(e["type"], "file")
+        self.assertEqual(e["size"], 6)
+        self.assertEqual(e["sha256"], hashlib.sha256(b"alpha\n").hexdigest())
+        self.assertIsInstance(e["mtime"], int)
+        if os.name == "nt":
+            self.assertNotIn("mode", e)
+            self.assertIn("attrs", e)
+        else:
+            self.assertNotIn("attrs", e)
+            self.assertIn("mode", e)
+
+    @POSIX_ONLY
     def test_regular_file(self):
         os.chmod(self.p("a.conf"), 0o640)
         e = describe(self.p("a.conf"))
@@ -77,6 +99,7 @@ class DescribeTests(TempTree):
         os.symlink("/no/such/file", self.p("dangling"))
         self.assertEqual(describe(self.p("dangling"))["target"], "/no/such/file")
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFOs on this OS")
     def test_fifo_is_other(self):
         os.mkfifo(self.p("pipe"))
         self.assertEqual(describe(self.p("pipe"))["type"], "other")

@@ -7,6 +7,8 @@ from driftguard.cli import EXIT_CHANGES, EXIT_ERROR, EXIT_OK, EXIT_TAMPER, main
 
 from .helpers import TempTree, run
 
+POSIX_ONLY = unittest.skipIf(os.name == "nt", "POSIX permissions")
+
 
 class CliTests(TempTree):
     def setUp(self):
@@ -85,6 +87,7 @@ class CliTests(TempTree):
         self.assertIn("sha256", r["modified"][0]["changes"])
         self.assertNotIn("size", r["modified"][0]["changes"])
 
+    @POSIX_ONLY
     def test_permission_change(self):
         self.init()
         os.chmod(self.p("a.conf"), 0o777)
@@ -106,7 +109,7 @@ class CliTests(TempTree):
         _, r = self.check_json()
         changes = r["modified"][0]["changes"]
         self.assertEqual(changes["type"], {"old": "file", "new": "symlink"})
-        self.assertEqual(changes["target"]["new"], "/etc/shadow")
+        self.assertIn("shadow", changes["target"]["new"])
 
     def test_excluded_files_ignored(self):
         self.init()
@@ -246,8 +249,8 @@ class CliTests(TempTree):
     # --- friendly output ---------------------------------------------------
     def test_check_shows_summary_and_risk(self):
         self.init()
-        self.write("evil.sh", "x")
-        os.chmod(self.p("evil.sh"), 0o755)
+        self.write("evil.cmd", "x")  # executable by extension (Windows) and mode (POSIX)
+        os.chmod(self.p("evil.cmd"), 0o755)
         code, out, _ = self.dg("check", "--color", "never")
         self.assertEqual(code, EXIT_CHANGES)
         self.assertIn("[ALERT] 1 change(s)", out)
@@ -282,6 +285,7 @@ class CliTests(TempTree):
         self.assertEqual(code, EXIT_OK)
         self.assertIn("Nothing to accept", out)
 
+    @POSIX_ONLY
     def test_update_warns_about_suspicious(self):
         self.init()
         os.chmod(self.p("a.conf"), 0o4755)

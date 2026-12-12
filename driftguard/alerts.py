@@ -5,18 +5,23 @@ from __future__ import annotations
 import json
 import socket
 import subprocess
-import time
 import urllib.request
 from typing import Dict, List
 
 from .config import Config
+from .store import now_iso
+
+EVENT_SOURCE = "Driftguard"
+EVENT_ID_CHANGES = 100
+EVENT_ID_TAMPER = 101
+EVENTLOG_MAX = 30000  # eventcreate's description limit is 32 KB
 
 
 def build_payload(kind: str, summary: str, details: Dict) -> Dict:
     return {
         "tool": "driftguard",
         "host": socket.gethostname(),
-        "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "time": now_iso(),
         "kind": kind,  # "changes" or "tamper"
         "summary": summary,
         "details": details,
@@ -37,6 +42,12 @@ def send(cfg: Config, payload: Dict, text: str) -> List[str]:
             syslog.closelog()
         except Exception as exc:  # pragma: no cover - platform dependent
             errors.append(f"syslog: {exc}")
+
+    if cfg.eventlog:
+        try:
+            write_eventlog(payload, text)
+        except Exception as exc:
+            errors.append(f"eventlog: {exc}")
 
     if cfg.log_file:
         try:
@@ -66,3 +77,20 @@ def send(cfg: Config, payload: Dict, text: str) -> List[str]:
             errors.append(f"command: {exc}")
 
     return errors
+
+
+def write_eventlog(payload: Dict, text: str) -> None:
+    """Write to the Windows Application log with the built-in eventcreate tool.
+
+    Event IDs: 100 = files changed (Warning), 101 = baseline tampered (Error).
+    Needs administrator rights the first time, to register the source.
+    """
+    tamper = payload.get("kind") == "tamper"
+    if len(text) > EVENTLOG_MAX:
+        text = text[:EVENTLOG_MAX] + "\n... (truncated, see the log file or run driftguard check)"
+    subprocess.run(
+        ["eventcreate", "/L", "APPLICATION", "/SO", EVENT_SOURCE,
+         "/T", "ERROR" if tamper else "WARNING",
+         "/ID", str(EVENT_ID_TAMPER if tamper else EVENT_ID_CHANGES), "/D", text],
+        capture_output=True, timeout=30, check=True,
+    )

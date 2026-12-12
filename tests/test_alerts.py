@@ -96,7 +96,7 @@ class AlertTests(unittest.TestCase):
 
     def test_command_gets_json_on_stdin(self):
         out = os.path.join(self.d, "out.json")
-        cmd = f'{sys.executable} -c "import sys; open(sys.argv[1], \'w\').write(sys.stdin.read())" {out}'
+        cmd = f'"{sys.executable}" -c "import sys; open(sys.argv[1], \'w\').write(sys.stdin.read())" "{out}"'
         self.assertEqual(alerts.send(Config(command=cmd), self.payload, "x"), [])
         with open(out) as fh:
             self.assertEqual(json.load(fh)["kind"], "changes")
@@ -111,6 +111,35 @@ class AlertTests(unittest.TestCase):
             alerts.send(Config(syslog=True), self.payload, "line1\nline2")
         self.assertEqual(fake.syslog.call_count, 2)
         fake.openlog.assert_called_once()
+
+    def test_eventlog_uses_eventcreate(self):
+        with mock.patch("driftguard.alerts.subprocess.run") as run:
+            self.assertEqual(alerts.send(Config(eventlog=True), self.payload, "4 changes"), [])
+        args = run.call_args[0][0]
+        self.assertEqual(args[0], "eventcreate")
+        self.assertIn("Driftguard", args)
+        self.assertEqual(args[args.index("/T") + 1], "WARNING")
+        self.assertEqual(args[args.index("/ID") + 1], "100")
+        self.assertEqual(args[-1], "4 changes")
+
+    def test_eventlog_tamper_is_error(self):
+        payload = alerts.build_payload("tamper", "x", {})
+        with mock.patch("driftguard.alerts.subprocess.run") as run:
+            alerts.send(Config(eventlog=True), payload, "bad")
+        args = run.call_args[0][0]
+        self.assertEqual(args[args.index("/T") + 1], "ERROR")
+        self.assertEqual(args[args.index("/ID") + 1], "101")
+
+    def test_eventlog_long_text_truncated(self):
+        with mock.patch("driftguard.alerts.subprocess.run") as run:
+            alerts.send(Config(eventlog=True), self.payload, "x" * 50000)
+        self.assertLess(len(run.call_args[0][0][-1]), 31000)
+        self.assertIn("truncated", run.call_args[0][0][-1])
+
+    def test_eventlog_failure_reported(self):
+        with mock.patch("driftguard.alerts.subprocess.run", side_effect=FileNotFoundError("eventcreate")):
+            errors = alerts.send(Config(eventlog=True), self.payload, "x")
+        self.assertTrue(errors[0].startswith("eventlog:"))
 
     def test_one_failing_channel_does_not_stop_others(self):
         log = os.path.join(self.d, "dg.log")

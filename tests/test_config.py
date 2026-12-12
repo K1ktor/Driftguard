@@ -21,7 +21,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_defaults(self):
         cfg = Config()
-        self.assertIn("/etc", cfg.include)
+        self.assertEqual(cfg.include, config.DEFAULT_INCLUDE)
         self.assertEqual(cfg.ignore_fields, ["inode"])
         self.assertNotIn("inode", cfg.compare_fields)
         self.assertIn("sha256", cfg.compare_fields)
@@ -79,6 +79,29 @@ class ConfigTests(unittest.TestCase):
     def test_percent_sign_is_literal(self):
         self.write("[alerts]\nwebhook = https://h/x?a=%20b\n")
         self.assertEqual(load_config(self.path).webhook, "https://h/x?a=%20b")
+
+    def test_environment_variables_expanded(self):
+        with mock.patch.dict(os.environ, {"DG_TEST_DIR": "/srv/dg"}):
+            self.write("[paths]\ninclude = $DG_TEST_DIR/a\n[database]\npath = ${DG_TEST_DIR}/db.json\n"
+                       "key_file = ~/dg.key\n[alerts]\nlog_file = $DG_TEST_DIR/dg.log\n")
+            cfg = load_config(self.path)
+        self.assertEqual(cfg.include, ["/srv/dg/a"])
+        self.assertEqual(cfg.database, "/srv/dg/db.json")
+        self.assertFalse(cfg.key_file.startswith("~"))
+        self.assertEqual(cfg.log_file, "/srv/dg/dg.log")
+
+    def test_eventlog_option(self):
+        self.write("[alerts]\neventlog = yes\n")
+        self.assertTrue(load_config(self.path).eventlog)
+        self.assertFalse(Config().eventlog)
+
+    def test_platform_defaults(self):
+        if os.name == "nt":
+            self.assertTrue(any(p.lower().endswith("system32") for p in config.DEFAULT_INCLUDE))
+            self.assertIn("programdata", config.DEFAULT_DATABASE.lower())
+        else:
+            self.assertIn("/etc", config.DEFAULT_INCLUDE)
+            self.assertTrue(config.DEFAULT_DATABASE.startswith("/var/lib/"))
 
     def test_example_config_parses(self):
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

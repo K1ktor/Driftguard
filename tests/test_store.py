@@ -30,7 +30,8 @@ class StoreTests(unittest.TestCase):
     def test_generate_key(self):
         k = os.path.join(self.d, "keys", "key")
         store.generate_key(k)
-        self.assertEqual(os.stat(k).st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual(os.stat(k).st_mode & 0o777, 0o600)
         self.assertEqual(len(store.read_key(k)), 64)
 
     def test_generate_key_refuses_overwrite_unless_forced(self):
@@ -60,7 +61,8 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(doc["entries"], ENTRIES)
         self.assertEqual(doc["include"], ["/etc"])
         self.assertIn("host", doc)
-        self.assertEqual(os.stat(self.db).st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual(os.stat(self.db).st_mode & 0o777, 0o600)
 
     def test_roundtrip_unsigned(self):
         store.save(self.db, ENTRIES, ["/etc"], None)
@@ -91,6 +93,12 @@ class StoreTests(unittest.TestCase):
         self.edit(lambda d: d.update(format=99))
         with self.assertRaisesRegex(BaselineError, "unsupported"):
             store.load(self.db, None)
+
+    def test_created_timestamp_has_offset(self):
+        import re
+        store.save(self.db, ENTRIES, [], None)
+        created = store.load(self.db, None)[0]["created"]
+        self.assertRegex(created, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
 
     # --- tamper detection -------------------------------------------------
     def assertTamper(self, key):

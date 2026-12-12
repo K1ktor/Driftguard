@@ -25,6 +25,11 @@ class FakeStream(io.StringIO):
 
 
 class StyleTests(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(ui, "enable_windows_ansi", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_plain_returns_text(self):
         self.assertEqual(PLAIN("hi", "red", "bold"), "hi")
 
@@ -85,10 +90,18 @@ class HumanValueTests(unittest.TestCase):
         self.assertEqual(ui.human_value("target", None), "(none)")
         self.assertEqual(ui.human_value("type", "file"), "file")
 
+    @unittest.skipIf(os.name == "nt", "no POSIX users on Windows")
     def test_uid_names(self):
         self.assertIn("(0)", ui.human_value("uid", 0))
         self.assertEqual(ui.human_value("uid", 98765), "98765")  # unknown user
         self.assertEqual(ui.human_value("gid", 98765), "98765")
+
+    def test_windows_values(self):
+        self.assertEqual(ui.human_value("attrs", "HS"), "HS (hidden, system)")
+        self.assertEqual(ui.human_value("attrs", ""), "none")
+        self.assertEqual(ui.human_value("acl", "f" * 64), "ffffffffffff…")
+        self.assertEqual(ui.human_value("acl", "f" * 64, ell="..."), "ffffffffffff...")
+        self.assertEqual(ui.human_value("owner", "NT SERVICE\\TrustedInstaller"), "NT SERVICE\\TrustedInstaller")
 
     def test_duration(self):
         self.assertEqual(ui.human_duration(0.25), "250 ms")
@@ -126,6 +139,26 @@ class RiskTests(unittest.TestCase):
         self.assertEqual(ui.risk_notes(None, self.f("0o755")), ["new executable"])
         self.assertEqual(ui.risk_notes(None, self.f("0o644")), [])
 
+    # Windows-style entries: no mode/uid, but attrs, owner and acl.
+    def w(self, **kw):
+        return {"type": "file", "attrs": "A", "owner": "NT SERVICE\\TrustedInstaller", "acl": "1" * 64, **kw}
+
+    def test_windows_acl_changed(self):
+        self.assertEqual(ui.risk_notes(self.w(), self.w(acl="2" * 64)), ["ACL changed"])
+
+    def test_windows_owner_changed(self):
+        self.assertEqual(ui.risk_notes(self.w(), self.w(owner="BUILTIN\\Users")), ["owner changed"])
+
+    def test_windows_now_hidden(self):
+        self.assertEqual(ui.risk_notes(self.w(attrs=""), self.w(attrs="HS")), ["now hidden"])
+
+    def test_windows_new_executable_by_extension(self):
+        self.assertEqual(ui.risk_notes(None, self.w(), r"C:\Windows\System32\evil.DLL"), ["new executable"])
+        self.assertEqual(ui.risk_notes(None, self.w(), r"C:\Windows\System32\notes.txt"), [])
+
+    def test_extension_ignored_when_posix_mode_known(self):
+        self.assertEqual(ui.risk_notes(None, self.f("0o644"), "/tmp/x.exe"), [])
+
     def test_harmless_change(self):
         self.assertEqual(ui.risk_notes(self.f("0o644"), self.f("0o600")), [])
 
@@ -140,6 +173,12 @@ class LayoutTests(unittest.TestCase):
     def test_box_title_wider_than_rows(self):
         out = ui.box(PLAIN, "A very long title here", ["x"])
         self.assertEqual(len({len(line) for line in out.splitlines()}), 1)
+
+    def test_ascii_ellipsis_in_report(self):
+        r = compare({"/a": {"sha256": "a" * 64}}, {"/a": {"sha256": "b" * 64}}, ["sha256"])
+        text, _ = ui.render_report(ASCII, r, {"/a": {}}, {"/a": {}})
+        text.encode("ascii")
+        self.assertIn("aaaaaaaaaaaa... -> bbbbbbbbbbbb...", text)
 
     def test_ascii_box(self):
         out = ui.box(ASCII, "T", ["row"])
@@ -180,6 +219,13 @@ class RenderReportTests(unittest.TestCase):
             "/tmp/link": {"type": "symlink", "target": "/etc/shadow", "mode": "0o777", "uid": 0},
         }
         self.report = compare(self.old, self.new, ["sha256", "size", "mode"])
+
+    def test_windows_entry_summary(self):
+        new = {"C:\\x.exe": {"type": "file", "size": 5, "attrs": "HS"}}
+        r = compare({}, new, ["sha256"])
+        text, risky = ui.render_report(PLAIN, r, {}, new)
+        self.assertIn("(file, 5 B, attributes HS)", text)
+        self.assertEqual(risky, 1)
 
     def test_contents(self):
         text, risky = ui.render_report(PLAIN, self.report, self.old, self.new)

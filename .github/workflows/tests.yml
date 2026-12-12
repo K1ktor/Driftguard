@@ -2,9 +2,12 @@ name: tests
 on: [push, pull_request]
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python: ["3.8", "3.10", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
@@ -12,3 +15,26 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -t . -v
+
+  windows-smoke:
+    name: Windows end-to-end (pip install + real System32 files)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: init / check / tamper on drivers\etc
+        shell: pwsh
+        run: |
+          $etc = "$env:SystemRoot\System32\drivers\etc"
+          $dg = @("-p", $etc, "--db", "$env:RUNNER_TEMP\b.json", "--key", "$env:RUNNER_TEMP\k")
+          driftguard genkey @dg
+          driftguard init @dg --color always
+          driftguard check @dg --color always
+          if ($LASTEXITCODE -ne 0) { throw "expected clean check" }
+          Add-Content "$etc\hosts" "`n6.6.6.6 bank.example.com"
+          driftguard check @dg --color always
+          if ($LASTEXITCODE -ne 1) { throw "expected exit 1 after modifying hosts" }
+          driftguard status @dg --color always

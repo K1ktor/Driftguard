@@ -12,8 +12,9 @@ import json
 import os
 import secrets
 import socket
+import subprocess
 import tempfile
-import time
+from datetime import datetime
 from typing import Dict, Optional, Tuple
 
 FORMAT_VERSION = 1
@@ -30,6 +31,24 @@ class BaselineError(Exception):
 def _canonical(doc: Dict) -> bytes:
     body = {k: v for k, v in doc.items() if k != "hmac"}
     return json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def now_iso() -> str:
+    """Local time with UTC offset, e.g. 2026-12-12T11:54:38+01:00 (portable)."""
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def restrict(path: str) -> None:
+    """Make a file readable only by its owner (POSIX) or admins/SYSTEM (Windows)."""
+    os.chmod(path, 0o600)
+    if os.name == "nt":  # pragma: no cover - exercised by the Windows CI job
+        # Drop inherited ACEs; keep Administrators (S-1-5-32-544), SYSTEM (S-1-5-18)
+        # and the current user, so a normal account cannot read or swap the file.
+        user = os.environ.get("USERNAME", "")
+        cmd = ["icacls", path, "/inheritance:r", "/grant:r", "*S-1-5-32-544:F", "/grant:r", "*S-1-5-18:F"]
+        if user:
+            cmd += ["/grant:r", f"{user}:F"]
+        subprocess.run(cmd, capture_output=True, check=False)
 
 
 def read_key(key_file: Optional[str]) -> Optional[bytes]:
@@ -49,13 +68,13 @@ def generate_key(key_file: str, force: bool = False) -> None:
     fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(secrets.token_hex(32) + "\n")
-    os.chmod(key_file, 0o600)
+    restrict(key_file)
 
 
 def save(path: str, entries: Dict[str, Dict], include, key: Optional[bytes]) -> None:
     doc = {
         "format": FORMAT_VERSION,
-        "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "created": now_iso(),
         "host": socket.gethostname(),
         "include": list(include),
         "entries": entries,
@@ -70,8 +89,8 @@ def save(path: str, entries: Dict[str, Dict], include, key: Optional[bytes]) -> 
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(doc, fh, indent=1, sort_keys=True)
             fh.write("\n")
-        os.chmod(tmp, 0o600)
         os.replace(tmp, path)
+        restrict(path)
     except BaseException:
         if os.path.exists(tmp):
             os.unlink(tmp)

@@ -86,6 +86,8 @@ def _channels(cfg: Config) -> List[str]:
     out = []
     if cfg.syslog:
         out.append("syslog")
+    if cfg.eventlog:
+        out.append("Windows Event Log")
     if cfg.log_file:
         out.append(f"log file {cfg.log_file}")
     if cfg.webhook:
@@ -360,7 +362,17 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _safe_streams() -> None:
+    """Never crash on a path the console encoding cannot show (e.g. cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv: Optional[List[str]] = None) -> int:
+    _safe_streams()
     args = build_parser().parse_args(argv)
     con = Console(args.color, json_mode=getattr(args, "json", False))
     try:
