@@ -39,8 +39,9 @@ class TempTree(unittest.TestCase):
         self._tmp.cleanup()
 
     def p(self, rel):
-        return os.path.join(self.root, rel)
+        return os.path.join(self.root, *rel.split("/"))
 
     def write(self, rel, text):
-        with open(self.p(rel), "w") as fh:
+        # newline="" so Windows does not turn "\n" into "\r\n" (keeps sizes/hashes equal)
+        with open(self.p(rel), "w", newline="") as fh:
             fh.write(text)
