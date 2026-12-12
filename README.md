@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="Driftguard" width="560"></p>
+
 # Driftguard
 
 Monitor integralności plików w stylu Tripwire. Driftguard zapisuje „zdjęcie” plików systemowych (hash SHA-256, rozmiar, uprawnienia, właściciel, czas modyfikacji, cele dowiązań), a przy kolejnym sprawdzeniu porównuje stan dysku z tym zdjęciem i alarmuje, gdy coś zostało **zmienione**, **dodane** albo **usunięte**.
@@ -9,15 +11,21 @@ Monitor integralności plików w stylu Tripwire. Driftguard zapisuje „zdjęcie
 
 ## Jak to wygląda
 
+Kolorowa konsola z ikonami, czytelnymi wartościami (uprawnienia jako `rwsr-xr-x`, daty, rozmiary w KB), podsumowaniem i ostrzeżeniami o podejrzanych zmianach (nowy bit SUID/SGID, plik zapisywalny dla wszystkich, zmiana właściciela, nowy plik wykonywalny, podmiana pliku na symlink). Kolory włączają się same w terminalu, a w cronie i przy przekierowaniu do pliku są wyłączone (`--color always|never`, `NO_COLOR`).
+
 Symulowany atak: zmieniony `/etc/hosts`, nowy plik w `/usr/bin`, usunięty `/etc/issue` i bit SUID na `/usr/bin/ls`:
 
-![Wykrycie zmian](docs/screenshots/03-atak.png)
+![Wykrycie zmian](docs/screenshots/04-atak.png)
 
 Próba ukrycia śladów przez edycję bazy kończy się alarmem „tamper”:
 
-![Wykrycie edycji bazy](docs/screenshots/06-tamper.png)
+![Wykrycie edycji bazy](docs/screenshots/07-tamper.png)
 
-Wszystkie zrzuty (instalacja, alerty w logu i webhooku, raport JSON, `update`, testy) są w [`docs/screenshots`](docs/screenshots).
+`driftguard status` pokazuje konfigurację i stan bazy:
+
+![Status](docs/screenshots/02-status.png)
+
+Wszystkie zrzuty (pomoc, instalacja, alerty w logu i webhooku, raport JSON, `update`, testy) są w [`docs/screenshots`](docs/screenshots).
 
 ## Instalacja
 
@@ -38,14 +46,13 @@ sudo driftguard init          # skanuje pliki i zapisuje bazę
 sudo driftguard check         # porównuje i alarmuje
 ```
 
-Przykładowy wynik po zmianie pliku:
+Alerty (log, syslog, webhook) mają prosty format tekstowy bez kolorów, łatwy do grepowania:
 
 ```
 ALERT: 1 change(s) since the baseline (1 modified, 0 added, 0 removed)
   [MODIFIED] /etc/hosts
       sha256: 6ddf9e4f40a00c9c… -> 4c0b3a831969725d…
       size: 49 -> 56
-      mtime: 1797074561 -> 1797074717
 ```
 
 Bez pliku konfiguracyjnego też działa, wszystko da się podać w opcjach:
@@ -63,8 +70,9 @@ driftguard check -p /etc -p /usr/bin --db ./baseline.json --key ./key --json
 | `driftguard init` | Pierwszy skan i zapis bazy (`--force` nadpisuje istniejącą). |
 | `driftguard check` | Porównanie z bazą, raport i alerty. `--json` daje raport w JSON, `--no-alert` tylko wypisuje, `--update` po raporcie przyjmuje zmiany do bazy. |
 | `driftguard update` | Pokazuje zmiany i po potwierdzeniu (lub z `-y`) zapisuje nową bazę. Używaj po aktualizacjach systemu. |
+| `driftguard status` | Konfiguracja, monitorowane ścieżki, kanały alertów, stan i podpis bazy. |
 
-Wspólne opcje: `-c/--config`, `-p/--path` (powtarzalne), `-x/--exclude`, `--db`, `--key` (`--key ''` wyłącza podpis), `-q/--quiet`.
+Wspólne opcje: `-c/--config`, `-p/--path` (powtarzalne), `-x/--exclude`, `--db`, `--key` (`--key ''` wyłącza podpis), `-q/--quiet`, `--color auto|always|never`.
 
 ## Konfiguracja
 
@@ -99,7 +107,7 @@ albo cron:
 
 ## Testy
 
-108 testów jednostkowych (biblioteka standardowa `unittest`), osobno dla każdego modułu: `config`, `scanner`, `store`, `diff`, `alerts` i `cli`. Pokrycie kodu: 96%.
+155 testów jednostkowych (biblioteka standardowa `unittest`), osobno dla każdego modułu: `config`, `scanner`, `store`, `diff`, `alerts`, `ui` i `cli`. Pokrycie kodu: 97%.
 
 ```bash
 python3 -m unittest discover -s tests -t . -v

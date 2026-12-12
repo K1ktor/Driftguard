@@ -3,14 +3,23 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 from driftguard.cli import main
 
+NO_SYSTEM_CONFIG = "/nonexistent/driftguard-test.conf"
+
 
 def run(*argv):
-    """Run the CLI in-process; return (exit code, stdout, stderr)."""
+    """Run the CLI in-process; return (exit code, stdout, stderr).
+
+    The system config (/etc/driftguard/driftguard.conf) is hidden so tests
+    never pick up the settings of the machine they run on.
+    """
     out, err = io.StringIO(), io.StringIO()
-    with redirect_stdout(out), redirect_stderr(err):
+    with redirect_stdout(out), redirect_stderr(err), \
+            mock.patch("driftguard.config.DEFAULT_CONFIG_PATH", NO_SYSTEM_CONFIG), \
+            mock.patch("driftguard.cli.DEFAULT_CONFIG_PATH", NO_SYSTEM_CONFIG):
         code = main(list(argv))
     return code, out.getvalue(), err.getvalue()
 

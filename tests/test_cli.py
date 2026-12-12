@@ -220,6 +220,86 @@ class CliTests(TempTree):
         self.assertIn("not signed", err)
         self.assertEqual(run("check", "-p", self.root, "--db", self.db, "--key", "", "-q")[0], EXIT_OK)
 
+    # --- status ------------------------------------------------------------
+    def test_status_before_init(self):
+        code, out, _ = self.dg("status")
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("Configuration", out)
+        self.assertIn(self.root, out)
+        self.assertIn("run: driftguard init", out)
+
+    def test_status_after_init(self):
+        self.init()
+        code, out, _ = self.dg("status")
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("valid", out)
+        self.assertIn("2 files, 2 directories", out)
+        self.assertIn(f"log file {self.log}", out)
+
+    def test_status_tampered(self):
+        self.init()
+        self.tamper_baseline()
+        code, out, _ = self.dg("status")
+        self.assertEqual(code, EXIT_TAMPER)
+        self.assertIn("INVALID", out)
+
+    # --- friendly output ---------------------------------------------------
+    def test_check_shows_summary_and_risk(self):
+        self.init()
+        self.write("evil.sh", "x")
+        os.chmod(self.p("evil.sh"), 0o755)
+        code, out, _ = self.dg("check", "--color", "never")
+        self.assertEqual(code, EXIT_CHANGES)
+        self.assertIn("[ALERT] 1 change(s)", out)
+        self.assertIn("Summary", out)
+        self.assertIn("new executable", out)
+        self.assertIn("Alert sent via", out)
+        self.assertIn("driftguard update", out)
+
+    def test_check_without_alert_channels(self):
+        code, _, _ = run("init", "-p", self.root, "--db", self.db, "--key", "")
+        self.write("a.conf", "x")
+        _, out, _ = run("check", "-p", self.root, "--db", self.db, "--key", "", "-q")
+        self.assertIn("No alert channels configured", out)
+
+    def test_failed_alert_delivery_is_reported(self):
+        with open(self.cfg, "a") as fh:
+            fh.write("command = exit 3\n")
+        self.init()
+        self.write("a.conf", "x")
+        _, _, err = self.dg("check")
+        self.assertIn("Alert delivery failed: command", err)
+
+    def test_json_output_is_pure_json(self):
+        self.init()
+        self.write("a.conf", "x")
+        _, out, _ = self.dg("check", "--json")
+        json.loads(out)  # no header or decorations mixed in
+
+    def test_update_nothing_to_accept(self):
+        self.init()
+        code, out, _ = self.dg("update")
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("Nothing to accept", out)
+
+    def test_update_warns_about_suspicious(self):
+        self.init()
+        os.chmod(self.p("a.conf"), 0o4755)
+        _, out, _ = self.dg("update", "-y")
+        self.assertIn("look suspicious", out)
+
+    def test_init_prints_next_step(self):
+        self.dg("genkey")
+        _, out, _ = self.dg("init")
+        self.assertIn("2 files, 2 directories", out)
+        self.assertIn("Next: run driftguard check", out)
+
+    def test_help_lists_examples(self):
+        from driftguard.cli import build_parser
+        text = build_parser().format_help()
+        self.assertIn("exit codes:", text)
+        self.assertIn("status", text)
+
     # --- errors --------------------------------------------------------------
     def test_bad_config_is_error_not_crash(self):
         with open(self.cfg, "w") as fh:

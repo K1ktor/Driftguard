@@ -6,7 +6,7 @@ import fnmatch
 import hashlib
 import os
 import stat
-from typing import Dict, Iterable, List
+from typing import Callable, Dict, Iterable, List
 
 CHUNK = 1024 * 1024
 
@@ -72,8 +72,12 @@ def describe(path: str) -> Dict:
 
 
 def scan(include: List[str], exclude: List[str], one_file_system: bool = True,
-         errors: List[str] | None = None) -> Dict[str, Dict]:
-    """Scan every path in ``include`` and return {path: attributes}."""
+         errors: List[str] | None = None,
+         progress: Callable[[str], None] | None = None) -> Dict[str, Dict]:
+    """Scan every path in ``include`` and return {path: attributes}.
+
+    ``progress`` is called with each path recorded (for a progress display).
+    """
     result: Dict[str, Dict] = {}
     errors = errors if errors is not None else []
 
@@ -101,6 +105,8 @@ def scan(include: List[str], exclude: List[str], one_file_system: bool = True,
                 errors.append(f"{path}: {exc}")
                 continue
             result[path] = entry
+            if progress:
+                progress(path)
             if "error" in entry:
                 errors.append(f"{path}: {entry['error']}")
 
