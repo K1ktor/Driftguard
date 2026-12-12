@@ -55,21 +55,31 @@ def compare(old: Dict[str, Dict], new: Dict[str, Dict], fields: List[str]) -> Re
     return report
 
 
-def format_text(report: Report) -> str:
+COLORS = {"red": "31", "green": "32", "yellow": "33", "cyan": "36", "bold": "1", "dim": "2"}
+
+
+def paint(text: str, color: str, enabled: bool) -> str:
+    if not enabled:
+        return text
+    return f"\033[{COLORS[color]}m{text}\033[0m"
+
+
+def format_text(report: Report, color: bool = False) -> str:
     if report.clean:
-        return "OK: no changes since the baseline."
+        return paint("OK: no changes since the baseline.", "green", color)
     lines = [
-        f"ALERT: {report.total} change(s) since the baseline "
-        f"({len(report.modified)} modified, {len(report.added)} added, {len(report.removed)} removed)",
+        paint(f"ALERT: {report.total} change(s) since the baseline "
+              f"({len(report.modified)} modified, {len(report.added)} added, "
+              f"{len(report.removed)} removed)", "red", color),
     ]
     for c in report.modified:
-        lines.append(f"  [MODIFIED] {c.path}")
+        lines.append(f"  {paint('[MODIFIED]', 'yellow', color)} {c.path}")
         for f, (o, n) in c.fields.items():
-            lines.append(f"      {f}: {_short(o)} -> {_short(n)}")
+            lines.append(paint(f"      {f}: {_short(o)} -> {_short(n)}", "dim", color))
     for p in report.added:
-        lines.append(f"  [ADDED]    {p}")
+        lines.append(f"  {paint('[ADDED]   ', 'cyan', color)} {p}")
     for p in report.removed:
-        lines.append(f"  [REMOVED]  {p}")
+        lines.append(f"  {paint('[REMOVED] ', 'red', color)} {p}")
     return "\n".join(lines)
 
 

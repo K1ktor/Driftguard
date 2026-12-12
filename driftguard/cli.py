@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from typing import List, Optional
 
@@ -43,6 +44,14 @@ def _scan(cfg: Config, quiet: bool):
     return entries
 
 
+def _use_color(args) -> bool:
+    if args.color == "always":
+        return True
+    if args.color == "never" or os.environ.get("NO_COLOR"):
+        return False
+    return sys.stdout.isatty()
+
+
 def _warn_unsigned(key) -> None:
     if key is None:
         print("warning: no key file, the baseline is not signed "
@@ -59,8 +68,6 @@ def cmd_genkey(cfg: Config, args) -> int:
 
 
 def cmd_init(cfg: Config, args) -> int:
-    import os
-
     if os.path.exists(cfg.database) and not args.force:
         print(f"error: baseline already exists at {cfg.database} "
               "(use 'driftguard update' or 'init --force')", file=sys.stderr)
@@ -92,13 +99,13 @@ def cmd_check(cfg: Config, args) -> int:
         _warn_unsigned(key)
     current = _scan(cfg, args.quiet)
     report = compare(doc["entries"], current, cfg.compare_fields)
-    text = format_text(report)
+    text = format_text(report)  # plain text for alerts
 
     if args.json:
         print(json.dumps({"status": "clean" if report.clean else "changes",
                           "baseline_created": doc.get("created"), **report.to_dict()}, indent=2))
     else:
-        print(text)
+        print(format_text(report, color=_use_color(args)))
 
     if not report.clean and not args.no_alert:
         summary = text.splitlines()[0]
@@ -125,7 +132,7 @@ def cmd_update(cfg: Config, args) -> int:
     _warn_unsigned(key)
     current = _scan(cfg, args.quiet)
     report = compare(old, current, cfg.compare_fields)
-    print(format_text(report).replace("ALERT: ", "Accepting: "))
+    print(format_text(report, color=_use_color(args)).replace("ALERT: ", "Accepting: "))
     if not args.yes and not report.clean:
         answer = input("Accept these changes into the baseline? [y/N] ").strip().lower()
         if answer not in ("y", "yes", "t", "tak"):
@@ -144,6 +151,8 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--db", help="baseline database file")
     common.add_argument("--key", help="HMAC key file ('' to disable signing)")
     common.add_argument("-q", "--quiet", action="store_true", help="hide read warnings")
+    common.add_argument("--color", choices=["auto", "always", "never"], default="auto",
+                        help="colored output (default: auto, respects NO_COLOR)")
 
     p = argparse.ArgumentParser(prog="driftguard", description="File integrity monitor (Tripwire-style).")
     p.add_argument("--version", action="version", version=f"driftguard {__version__}")

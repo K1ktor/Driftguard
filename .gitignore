@@ -6,3 +6,4 @@ dist/
 .venv/
 baseline.json
 key
+.coverage

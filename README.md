@@ -7,6 +7,18 @@ Monitor integralności plików w stylu Tripwire. Driftguard zapisuje „zdjęcie
 - Alerty: syslog, plik logu, webhook (JSON z polem `text`, np. Slack/Discord/ntfy) i dowolna komenda (dostaje JSON na stdin, np. skrypt wysyłający maila).
 - Kody wyjścia nadają się do crona i systemd: `0` brak zmian, `1` wykryto zmiany, `2` błąd, `3` baza naruszona lub brak klucza.
 
+## Jak to wygląda
+
+Symulowany atak: zmieniony `/etc/hosts`, nowy plik w `/usr/bin`, usunięty `/etc/issue` i bit SUID na `/usr/bin/ls`:
+
+![Wykrycie zmian](docs/screenshots/03-atak.png)
+
+Próba ukrycia śladów przez edycję bazy kończy się alarmem „tamper”:
+
+![Wykrycie edycji bazy](docs/screenshots/06-tamper.png)
+
+Wszystkie zrzuty (instalacja, alerty w logu i webhooku, raport JSON, `update`, testy) są w [`docs/screenshots`](docs/screenshots).
+
 ## Instalacja
 
 ```bash
@@ -87,8 +99,12 @@ albo cron:
 
 ## Testy
 
+108 testów jednostkowych (biblioteka standardowa `unittest`), osobno dla każdego modułu: `config`, `scanner`, `store`, `diff`, `alerts` i `cli`. Pokrycie kodu: 96%.
+
 ```bash
 python3 -m unittest discover -s tests -t . -v
+# pokrycie (wymaga: pip install coverage)
+python3 -m coverage run --source=driftguard -m unittest discover -s tests -t . && python3 -m coverage report
 ```
 
 ## Licencja
