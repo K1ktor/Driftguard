@@ -72,6 +72,10 @@ class FormatTests(unittest.TestCase):
         r = compare({"/a": {}}, {"/a": {"target": "/x"}}, ["target"])
         self.assertIn("target: None -> /x", format_text(r))
 
+    def test_empty_value_shown_as_none(self):
+        r = compare({"/a": {"attrs": ""}}, {"/a": {"attrs": "H"}}, ["attrs"])
+        self.assertIn("attrs: (none) -> H", format_text(r))
+
     def test_no_color_by_default(self):
         self.assertNotIn("\033[", format_text(self.report()))
 

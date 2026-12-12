@@ -130,7 +130,8 @@ def cmd_genkey(cfg: Config, args, con: Console) -> int:
         return EXIT_ERROR
     s = con.out
     con.print(ui.header(s, "genkey"))
-    con.print(ui.status_line(s, True, f"Key written to {cfg.key_file} (mode 600)"))
+    who = "Administrators and SYSTEM only" if os.name == "nt" else "mode 600"
+    con.print(ui.status_line(s, True, f"Key written to {cfg.key_file} ({who})"))
     con.print(s("  Keep a copy off this machine: whoever has the key can re-sign the baseline.", "gray"))
     return EXIT_OK
 
@@ -267,10 +268,23 @@ def cmd_status(cfg: Config, args, con: Console) -> int:
     def row(label, value):
         return f"{s(label.ljust(10), 'gray')} {value}"
 
+    def list_rows(label, items, width=76):
+        """One row per line, wrapping long lists so the box stays readable."""
+        lines, cur = [], ""
+        for item in items:
+            piece = item if not cur else f"{cur}, {item}"
+            if cur and len(piece) > width:
+                lines.append(cur + ",")
+                cur = item
+            else:
+                cur = piece
+        lines.append(cur or "-")
+        return [row(label if i == 0 else "", text) for i, text in enumerate(lines)]
+
     rows = [
         row("config", config_file or s("(built-in defaults)", "gray")),
-        row("watching", ", ".join(cfg.include)),
-        row("excluding", ", ".join(cfg.exclude) or "-"),
+        *list_rows("watching", cfg.include),
+        *list_rows("excluding", cfg.exclude),
         row("ignoring", ", ".join(cfg.ignore_fields) or "-"),
         row("key", s(f"{s.sym['ok']} {cfg.key_file}", "green") if key
             else s(f"{s.sym['warn']} none, baseline not signed", "yellow")),

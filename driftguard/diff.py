@@ -86,4 +86,6 @@ def format_text(report: Report, color: bool = False) -> str:
 def _short(value: object) -> str:
     if isinstance(value, str) and len(value) == 64:
         return value[:16] + "…"
-    return repr(value) if value is None else str(value)
+    if value is None or value == "":
+        return "(none)" if value == "" else repr(value)
+    return str(value)

@@ -4,10 +4,11 @@
 
 Monitor integralności plików w stylu Tripwire. Driftguard zapisuje „zdjęcie” plików systemowych (hash SHA-256, rozmiar, uprawnienia, właściciel, czas modyfikacji, cele dowiązań), a przy kolejnym sprawdzeniu porównuje stan dysku z tym zdjęciem i alarmuje, gdy coś zostało **zmienione**, **dodane** albo **usunięte**.
 
-- Czysty Python 3.8+, tylko biblioteka standardowa, zero zależności.
+- Działa na **Linuksie i Windowsie** (10/11, Server 2016+).
+- Czysty Python 3.8+, tylko biblioteka standardowa, zero zależności (na Windowsie także bez pywin32).
 - Baza (baseline) jest podpisana kluczem HMAC, więc ktoś, kto podmieni plik, nie ukryje tego po cichu, edytując bazę.
 - Alerty: syslog, plik logu, webhook (JSON z polem `text`, np. Slack/Discord/ntfy) i dowolna komenda (dostaje JSON na stdin, np. skrypt wysyłający maila).
-- Kody wyjścia nadają się do crona i systemd: `0` brak zmian, `1` wykryto zmiany, `2` błąd, `3` baza naruszona lub brak klucza.
+- Kody wyjścia nadają się do crona, systemd i Harmonogramu zadań: `0` brak zmian, `1` wykryto zmiany, `2` błąd, `3` baza naruszona lub brak klucza.
 
 ## Jak to wygląda
 
@@ -83,7 +84,33 @@ Plik INI, domyślnie `/etc/driftguard/driftguard.conf`. Pełny opisany przykład
 - `[options] ignore_fields`: pola, których nie porównujemy (np. `mtime, inode`), `one_file_system`.
 - `[alerts]`: `syslog`, `log_file`, `webhook`, `command`.
 
-## Uruchamianie cykliczne
+## Windows
+
+Na Windowsie Driftguard zamiast uprawnień POSIX zapisuje to, co ma tam znaczenie: **hash SHA-256, rozmiar, atrybuty (R H S...), właściciela, listę ACL** i czas modyfikacji. Junctiony i symlinki są zapisywane z celem, ale skaner nie wchodzi do środka.
+
+| | Windows |
+|---|---|
+| Domyślnie monitorowane | `%SystemRoot%\System32` (z `drivers\etc\hosts`), `%SystemRoot%\SysWOW64`, folder Autostartu |
+| Pomijane (zmieniają się same) | `System32\config`, `LogFiles`, `winevt`, `spool`, `catroot2`, `*.log`, `*.etl` ... |
+| Konfiguracja, baza, klucz, log | `C:\ProgramData\Driftguard\` (dostęp tylko dla Administratorów i SYSTEM) |
+| Alerty | **Dziennik zdarzeń** (Application, źródło `Driftguard`, ID 100 = zmiany, 101 = naruszona baza), plik logu, webhook, komenda |
+| Uruchamianie cykliczne | **Harmonogram zadań**, co godzinę jako SYSTEM |
+| Ostrzeżenia o ryzyku | zmiana ACL, zmiana właściciela, plik ukryty, nowy `.exe/.dll/.ps1/.bat/...` |
+
+Instalacja (PowerShell **jako Administrator**):
+
+```powershell
+git clone https://github.com/K1ktor/driftguard
+cd driftguard
+pip install .
+powershell -ExecutionPolicy Bypass -File examples\windows\install-task.ps1
+```
+
+Skrypt kopiuje [`examples/windows/driftguard.conf`](examples/windows/driftguard.conf) do `C:\ProgramData\Driftguard`, tworzy klucz i pierwszy baseline, a potem rejestruje zadanie „Driftguard check” (domyślnie co 60 min, `-IntervalMinutes 30` zmienia interwał). Alerty znajdziesz w *Podglądzie zdarzeń → Dzienniki systemu Windows → Aplikacja*. Ręcznie działa tak samo jak na Linuksie: `driftguard check`, `driftguard update`, `driftguard status`. Kolory działają w Windows Terminal, PowerShellu i zwykłym `cmd`. Usunięcie zadania: `examples\windows\uninstall-task.ps1`.
+
+Pierwszy skan całego System32 może potrwać kilka minut, bo trzeba policzyć hash każdego pliku. Po aktualizacjach Windows (Patch Tuesday) uruchom `driftguard update`.
+
+## Uruchamianie cykliczne (Linux)
 
 systemd (co godzinę):
 
@@ -107,7 +134,7 @@ albo cron:
 
 ## Testy
 
-155 testów jednostkowych (biblioteka standardowa `unittest`), osobno dla każdego modułu: `config`, `scanner`, `store`, `diff`, `alerts`, `ui` i `cli`. Pokrycie kodu: 97%.
+Testy jednostkowe (biblioteka standardowa `unittest`), osobno dla każdego modułu: `config`, `scanner`, `store`, `diff`, `alerts`, `ui`, `cli`, plus testy integracyjne Windows (`test_windows.py`: właściciel i ACL przez WinAPI, junctiony, długie ścieżki, `attrib`, `icacls`, prawdziwy Dziennik zdarzeń). GitHub Actions uruchamia je na Ubuntu i Windows, a do tego pełne demo na Windowsie: instalacja, atak, Dziennik zdarzeń i Harmonogram zadań.
 
 ```bash
 python3 -m unittest discover -s tests -t . -v
