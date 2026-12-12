@@ -240,11 +240,9 @@ class CliTests(TempTree):
         self.assertIn(f"log file {self.log}", out)
 
     def test_status_wraps_long_lists(self):
-        with open(self.cfg, "a") as fh:
-            fh.write("[paths]\n" if False else "")
-        excludes = ", ".join(f"/very/long/excluded/folder/number/{i}" for i in range(12))
+        excludes = [f"/very/long/excluded/folder/number/{i}" for i in range(12)]
         code, out, _ = run("status", "-p", self.root, "--db", self.db, "--key", "", "--color", "never",
-                           *sum((["-x", e.strip()] for e in excludes.split(",")), []))
+                           *sum((["-x", e] for e in excludes), []))
         self.assertEqual(code, EXIT_OK)
         self.assertTrue(all(len(line) < 110 for line in out.splitlines()), out)
         self.assertIn("number/11", out)
