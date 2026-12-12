@@ -108,6 +108,16 @@ powershell -ExecutionPolicy Bypass -File examples\windows\install-task.ps1
 
 Skrypt kopiuje [`examples/windows/driftguard.conf`](examples/windows/driftguard.conf) do `C:\ProgramData\Driftguard`, tworzy klucz i pierwszy baseline, a potem rejestruje zadanie „Driftguard check” (domyślnie co 60 min, `-IntervalMinutes 30` zmienia interwał). Alerty znajdziesz w *Podglądzie zdarzeń → Dzienniki systemu Windows → Aplikacja*. Ręcznie działa tak samo jak na Linuksie: `driftguard check`, `driftguard update`, `driftguard status`. Kolory działają w Windows Terminal, PowerShellu i zwykłym `cmd`. Usunięcie zadania: `examples\windows\uninstall-task.ps1`.
 
+Prawdziwe uruchomienie na Windows (GitHub Actions, `windows-latest`): zmieniony `hosts`, nowy plik w Autostarcie, ukryty plik i zmiana ACL:
+
+![Windows: wykrycie zmian](docs/screenshots/windows/win-04-atak.png)
+
+Alert w Dzienniku zdarzeń:
+
+![Windows: Dziennik zdarzeń](docs/screenshots/windows/win-05-eventlog.png)
+
+Pozostałe zrzuty z Windowsa: [`docs/screenshots/windows`](docs/screenshots/windows).
+
 Pierwszy skan całego System32 może potrwać kilka minut, bo trzeba policzyć hash każdego pliku. Po aktualizacjach Windows (Patch Tuesday) uruchom `driftguard update`.
 
 ## Uruchamianie cykliczne (Linux)
